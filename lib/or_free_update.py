@@ -37,8 +37,12 @@ def _extract_free(data: dict) -> list[tuple[str, str, str]]:
     # A model counts as "free" if its id ends with :free OR it's zero-priced on
     # both prompt and completion. Union catches zero-priced non-suffixed models
     # (elephant-alpha, openrouter/free) and future `:free` promos that aren't $0.
+    # Skip models whose declared output_modalities exclude "text" (e.g. music/audio models).
     free = []
     for m in data.get("data", []):
+        out_mods = (m.get("architecture") or {}).get("output_modalities")
+        if isinstance(out_mods, list) and out_mods and "text" not in out_mods:
+            continue
         mid = m["id"]
         if mid.endswith(":free") or _is_zero_priced(m.get("pricing", {})):
             free.append((mid, m.get("name", ""), _format_ctx(m.get("context_length", 0))))

@@ -232,7 +232,7 @@ llama-server \
   --ubatch-size 1024 \
   --flash-attn on \
   --cont-batching \
-  --mlock \
+  --load-mode auto \
   --cache-type-k q8_0 \
   --cache-type-v q8_0
 ```
@@ -242,14 +242,16 @@ llama-server \
 | Flag | What it does | Suggested value |
 |------|-------------|-----------------|
 | `--port` | Server port | 8776 (or any free port) |
-| `--ctx-size` | Context window in tokens | 32768 (safe for 22GB model on 36GB) |
+| `--ctx-size` | Context window in tokens | 65536 (handles Claude Code + MCP tools with `q8_0` KV cache) |
+| `--parallel` | Concurrent server slots | 1 (avoids 4× KV bloat and slot misses) |
+| `--cache-reuse` | KV cache prefix reuse chunk | 256 |
 | `--n-gpu-layers 99` | Offload all layers to Metal GPU | 99 (all) |
 | `--threads` | CPU threads (use perf cores only) | `sysctl -n hw.perflevel0.logicalcpu` |
 | `--batch-size` | Prompt processing batch size | 4096 (faster prompt ingestion) |
 | `--ubatch-size` | Micro-batch for Metal | 1024 (M3 handles this well) |
 | `--flash-attn on` | Flash attention (faster + less VRAM) | Always use it |
 | `--cont-batching` | Continuous batching | Better throughput |
-| `--mlock` | Lock model in RAM | Prevents macOS from swapping |
+| `--load-mode auto` | Memory loading mode (`llama-server` 0.4.1+ replaced `--mlock`) | `auto` (mmap, safe on 36GB unified memory; or `mlock` / `mmap+mlock` via `LCP_LOAD_MODE`) |
 | `--cache-type-k/v q8_0` | Quantized KV cache | ~50% less context memory |
 
 ### Performance tuning
@@ -294,8 +296,30 @@ lcp --list             # see downloaded models
 lcp --status           # check server
 lcp --stop             # kill server
 lcp --pull <repo> <file>  # download a model
-lcp --help             # all options
+lcp --lite gemma          # launch Claude Code without global MCP schemas (--strict-mcp-config)
+lcp --serve gemma         # start llama-server Web UI only (instant chat, no Claude Code)
+lcp --help                # all options
 ```
+
+### Behavioral Lenses (Control Vectors & Heretic LoRAs)
+
+Steer or debias local GGUF models at runtime without duplicating 15–20 GB weight files:
+
+```bash
+lcp --lenses                              # list built-in profiles & baked/installed lenses
+lcp --bake-lens noslop gemma              # bake a local control vector from your GGUF
+lcp --lens noslop gemma                   # launch Gemma with the baked lens
+lcp --lens noslop:0.5,nosyco:0.4 gemma    # stack multiple lenses with custom scales
+lcp --lens /path/to/heretic.lora.gguf gemma  # apply a Heretic LoRA converted to GGUF
+```
+
+- **Local control vectors (`*.cvec.gguf`)**: Baked directly from your existing quantized GGUFs using `llama-cvector-generator` and contrastive profiles in `lenses/profiles/` (`noslop`, `nosyco`, `direct`, `jyotisha`, `assistant`). Stored in `~/Models/gguf/lenses/`.
+- **Mode shortcuts**:
+  - `lcp-code` → `Inkling-2-Mini` (fallback `Qwen3.8-27B`) + `noslop:0.45,nosyco:0.40` if baked
+  - `lcp-jyotish` → `gemma-4-26B` with `--lite` + `direct:0.45,jyotisha:0.55`
+  - `lcp-pa` → `gemma-4-26B` with `--lite` + `noslop:0.35,nosyco:0.35,assistant:0.45`
+- **Heretic LoRAs (`*.lora.gguf`)**: Exported from `heretic-llm` (`lora_rank`), converted via `llama.cpp-new/convert_lora_to_gguf.py`, and dropped into `~/Models/gguf/lenses/<model-stem>--<name>.lora.gguf` (or passed directly by path).
+- **Layer range**: Control vectors automatically target layers `30%..80%` of the model; override with `--lens-layers START:END`.
 
 ### Discover new models with `hf`
 
