@@ -510,7 +510,7 @@ qwen-cc() {
 # later, it dropped out of the plan's supported table — swap the ID.
 _qwen_plan() {
   if [[ -z "$QWEN_API_KEY" ]]; then
-    echo "✗ QWEN_API_KEY not found — see qwen() for how to add it" >&2
+    echo "✗ QWEN_API_KEY not found — see qwen-cc() for how to add it" >&2
     return 1
   fi
   local opus="$1" sonnet="$2" haiku="$3"; shift 3
@@ -677,14 +677,8 @@ siliconflow() {
     return 1
   fi
   _sf_fix_base_url
-  # First arg is the model slug iff it looks like one (every SiliconFlow id has a "/"); a bare
-  # prompt like `siliconflow "explain this"` falls through to claude instead of becoming the model.
-  local model="$_SF_DEFAULT_MODEL"
-  if [[ -n "${1:-}" && "$1" == */* ]]; then
-    model="$1"; shift
-  fi
-  # --think (anywhere in the args): explicit reasoning on. See the header for why the normal
-  # Claude Code switches do the opposite here.
+  # --think (anywhere in the args): explicit reasoning on. Strip it before checking for the
+  # leading model slug so both `siliconflow <slug> --think` and `siliconflow --think <slug>` work.
   local -a rest=()
   local a think=0
   for a in "$@"; do
@@ -692,6 +686,12 @@ siliconflow() {
     rest+=("$a")
   done
   set -- "${rest[@]}"
+  # First arg is the model slug iff it looks like one (every SiliconFlow id has a "/"); a bare
+  # prompt like `siliconflow "explain this"` falls through to claude instead of becoming the model.
+  local model="$_SF_DEFAULT_MODEL"
+  if [[ -n "${1:-}" && "$1" == */* ]]; then
+    model="$1"; shift
+  fi
   # Stale-key guard: a shell that was open when the keychain entry was rotated still holds the old
   # value until it re-sources. Probe once (header via fd, so the key is not on the curl argv); on a
   # 401 that is really SiliconFlow's (body carries their "code" field, not a captive portal's),
@@ -809,6 +809,7 @@ _GF_CONFIG="$_GF_RUNDIR/gemini-litellm.yaml"
 _GF_LOG="$_GF_RUNDIR/gemini-litellm.log"
 
 geminifree() {
+  setopt localtraps
   if [[ -z "$GEMINI_API_KEY" ]]; then
     echo "✗ GEMINI_API_KEY not found — get one at https://aistudio.google.com/apikey, then: security add-generic-password -U -a \"\$USER\" -s GEMINI_API_KEY -w" >&2
     return 1
@@ -840,7 +841,8 @@ YAML
 
   echo "→ starting LiteLLM proxy (Gemini free tier) on :$_GF_PORT — model: $model"
   litellm --config "$_GF_CONFIG" --host 127.0.0.1 --port "$_GF_PORT" &>"$_GF_LOG" &
-  echo $! > "$_GF_PIDFILE"
+  local gf_pid=$!
+  echo "$gf_pid" > "$_GF_PIDFILE"
 
   _gf_cleanup() { kill "$(cat "$_GF_PIDFILE" 2>/dev/null)" 2>/dev/null; rm -f "$_GF_PIDFILE" 2>/dev/null; }
   trap '_gf_cleanup' EXIT INT TERM
@@ -848,10 +850,18 @@ YAML
   echo -n "  waiting for proxy"
   local n=0
   while ! curl -sf "http://127.0.0.1:$_GF_PORT/health/liveliness" &>/dev/null; do
+    if ! kill -0 "$gf_pid" 2>/dev/null; then
+      echo " EXITED — check $_GF_LOG"
+      tail -n 10 "$_GF_LOG" >&2 2>/dev/null
+      return 1
+    fi
     echo -n "."; sleep 1; n=$((n+1))
     [[ $n -gt 60 ]] && { echo " TIMEOUT — check $_GF_LOG"; return 1; }
   done
   echo " ready!"; echo ""
+
+  # Let Ctrl-C reach Claude Code instead of killing the proxy mid-session; EXIT still cleans up.
+  trap '' INT TERM
 
   CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000 _launch_claude \
     "http://127.0.0.1:$_GF_PORT" "gf-local" "$model" "$model" "gemini-3.5-flash-lite" geminifree "$@"
@@ -887,8 +897,6 @@ _OR_FREE_MODELS=(
   "dots-studio/dots-3-note-preview:free               | Dots Studio: Dots3-Note Preview (free) | ctx:512k"
   "google/gemma-4-26b-a4b-it:free                     | Google: Gemma 4 26B A4B  (free) | ctx:262k"
   "google/gemma-4-31b-it:free                         | Google: Gemma 4 31B (free) | ctx:262k"
-  "google/lyria-3-clip-preview                        | Google: Lyria 3 Clip Preview | ctx:1M"
-  "google/lyria-3-pro-preview                         | Google: Lyria 3 Pro Preview | ctx:1M"
   "liquid/lfm-2.5-2.6b:free                           | LiquidAI: LFM2.5-2.6B (free) | ctx:65k"
   "minimax/minimax-m3.1-flash:free                    | MiniMax: MiniMax M3.1 Flash (free) | ctx:1M"
   "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free | NVIDIA: Nemotron 3 Nano Omni (free) | ctx:256k"
@@ -1033,6 +1041,7 @@ orf() {
       fi
     done
     if [[ -n "$found" ]]; then
+      _orf_still_free "$found" || return 1
       model="$found"
       echo "Using model: $model"
     else
@@ -1229,21 +1238,124 @@ vai-models() {
 #   lcp --pull <hf-repo> <file>  # download a GGUF from HuggingFace
 
 _LCP_MODELS_DIR="${LCP_MODELS_DIR:-$HOME/Models/gguf}"
+_LCP_LENSES_DIR="${LCP_LENSES_DIR:-$_LCP_MODELS_DIR/lenses}"
+_LCP_PROFILES_DIR="${_LCP_DIR}/lenses/profiles"
 _LCP_SERVER="$HOME/.local/bin/llama-server"
+_LCP_CVEC_GEN="$HOME/.local/bin/llama-cvector-generator"
 _LCP_PORT=8776
 _LCP_RUNDIR="${XDG_CACHE_HOME:-$HOME/.cache}/lcp"
 _LCP_PIDFILE="$_LCP_RUNDIR/llama-server.pid"
 _lcp_ensure_rundir() { mkdir -p "$_LCP_RUNDIR"; }
 
-# Default server settings (tuned for M3 Pro 36GB + 22GB model)
-_LCP_CTX_SIZE=32768        # 32k context — safe for 22GB model on 36GB RAM (use --ctx to override)
+# Default server settings (tuned for M3 Pro 36GB + 15-17GB Q4_K_M models)
+_LCP_CTX_SIZE=65536        # 64k context — handles Claude Code + MCP prompt headroom safely with q8_0 KV
+_LCP_PARALLEL="${LCP_PARALLEL:-1}"  # single slot avoids 4x KV bloat and LRU slot misses
 _LCP_GPU_LAYERS=99         # offload all layers to Metal GPU
 _LCP_THREADS=$(sysctl -n hw.perflevel0.logicalcpu 2>/dev/null || echo 6)  # perf cores only (6 on M3 Pro)
+_LCP_BAKE_THREADS="${LCP_BAKE_THREADS:-4}"  # cap background lens baking so macOS/UI keep 2 perf cores
+_LCP_POLL="${LCP_POLL:-0}" # 0 = no busy-wait spin on CPU while idle/waiting
 _LCP_BATCH_SIZE=4096       # larger batch = faster prompt ingestion
 _LCP_UBATCH_SIZE=1024      # bigger micro-batch for Metal (M3 handles this well)
 _LCP_FLASH_ATTN=1          # flash attention (faster, less memory)
+# llama-server 0.4.1+ replaced --mlock with --load-mode; 'auto' uses mmap and avoids
+# pinning 16GB+ on 36GB unified memory (override with LCP_LOAD_MODE=mlock or mmap+mlock).
+_LCP_LOAD_MODE="${LCP_LOAD_MODE:-auto}"
+
+# Find a matching multimodal projector (*mmproj*.gguf) beside a GGUF model file.
+_lcp_find_mmproj() {
+  local model_base="${1:t:l}" dir="${1:h}"
+  local f fb prefix best="" best_len=0
+  for f in "$dir"/*.gguf(N); do
+    [[ -f "$f" ]] || continue
+    fb="${f:t:l}"
+    [[ "$fb" == *mmproj* ]] || continue
+    if [[ "$fb" == *-mmproj* ]]; then
+      prefix="${fb%%-mmproj*}"
+    elif [[ "$fb" == *_mmproj* ]]; then
+      prefix="${fb%%_mmproj*}"
+    else
+      continue
+    fi
+    [[ -n "$prefix" ]] || continue
+    if [[ "$model_base" == "${prefix}-"* || "$model_base" == "${prefix}_"* ]]; then
+      if (( ${#prefix} > best_len )); then
+        best="$f"
+        best_len=${#prefix}
+      fi
+    fi
+  done
+  [[ -n "$best" ]] && print -r -- "$best"
+}
+
+# Resolve a GGUF model path (excluding *mmproj*.gguf) via hint, single-model auto-pick, or interactive picker.
+# Sets REPLY to the resolved path.
+_lcp_resolve_model() {
+  local model_hint="${1:-}"
+  local -a gguf_files=()
+  local f model_file=""
+  for f in "$_LCP_MODELS_DIR"/*.gguf(N); do
+    [[ -f "$f" ]] || continue
+    [[ "${f:t:l}" == *mmproj* ]] && continue
+    gguf_files+=("$f")
+  done
+
+  if [[ ${#gguf_files[@]} -eq 0 ]]; then
+    echo "No GGUF models found in $_LCP_MODELS_DIR"
+    echo "Download one with: lcp --pull <hf-repo> <filename>"
+    echo "Example: lcp --pull unsloth/Qwen3-30B-A3B-GGUF Qwen3-30B-A3B-Q8_0.gguf"
+    return 1
+  fi
+
+  if [[ -n "$model_hint" ]]; then
+    for f in "${gguf_files[@]}"; do
+      if [[ "$(basename "$f")" == *"$model_hint"* ]]; then
+        model_file="$f"
+        break
+      fi
+    done
+    if [[ -z "$model_file" ]]; then
+      local hint_lower="${model_hint:l}"
+      for f in "${gguf_files[@]}"; do
+        if [[ "${$(basename "$f"):l}" == *"$hint_lower"* ]]; then
+          model_file="$f"
+          break
+        fi
+      done
+    fi
+    if [[ -z "$model_file" ]]; then
+      echo "No model matching '$model_hint' found. Available:"
+      for f in "${gguf_files[@]}"; do echo "  $(basename "$f")"; done
+      return 1
+    fi
+  elif [[ ${#gguf_files[@]} -eq 1 ]]; then
+    model_file="${gguf_files[1]}"
+  else
+    if command -v fzf &>/dev/null; then
+      model_file=$(printf '%s\n' "${gguf_files[@]}" | xargs -I{} basename {} | fzf --prompt="Pick a model> " --height=20)
+      [[ -z "$model_file" ]] && return 1
+      model_file="$_LCP_MODELS_DIR/$model_file"
+    else
+      echo "Available models:"
+      local i=1
+      for f in "${gguf_files[@]}"; do
+        local size=$(du -h "$f" | cut -f1)
+        printf "  %2d) %-45s %s\n" "$i" "$(basename "$f")" "$size"
+        i=$((i + 1))
+      done
+      echo -n "Pick a number: "
+      read -r choice
+      [[ -z "$choice" ]] && return 1
+      [[ "$choice" =~ ^[0-9]+$ ]] || { echo "Invalid choice: $choice"; return 1; }
+      [[ $choice -ge 1 && $choice -le ${#gguf_files[@]} ]] || { echo "Out of range (1-${#gguf_files[@]})"; return 1; }
+      model_file="${gguf_files[$choice]}"
+    fi
+  fi
+
+  REPLY="$model_file"
+}
 
 lcp() {
+  setopt localtraps
   # Cleanup helper — stops the server THIS invocation starts and clears its pidfile.
   # NOTE: in zsh an EXIT trap set inside a function fires on function *return*, not on
   # shell exit. So we must NOT arm it here — doing so would kill a running server when
@@ -1266,7 +1378,7 @@ lcp() {
       if [[ -f "$_LCP_PIDFILE" ]] && kill -0 "$(cat "$_LCP_PIDFILE")" 2>/dev/null; then
         local pid=$(cat "$_LCP_PIDFILE")
         echo "llama-server running (PID: $pid, port: $_LCP_PORT)"
-        curl -s "http://localhost:$_LCP_PORT/health" 2>/dev/null | python3 -m json.tool 2>/dev/null || echo "(health check failed)"
+        curl -s "http://127.0.0.1:$_LCP_PORT/health" 2>/dev/null | python3 -m json.tool 2>/dev/null || echo "(health check failed)"
       else
         echo "No llama-server running."
       fi
@@ -1275,11 +1387,15 @@ lcp() {
     --list)
       echo "Downloaded models in $_LCP_MODELS_DIR:"
       echo ""
-      local count=0
-      for f in "$_LCP_MODELS_DIR"/*.gguf; do
+      local count=0 mmproj_match tag
+      for f in "$_LCP_MODELS_DIR"/*.gguf(N); do
         [[ -f "$f" ]] || continue
+        [[ "${f:t:l}" == *mmproj* ]] && continue
         local size=$(du -h "$f" | cut -f1)
-        printf "  %-50s %s\n" "$(basename "$f")" "$size"
+        mmproj_match=$(_lcp_find_mmproj "$f")
+        tag=""
+        [[ -n "$mmproj_match" ]] && tag=" [+mmproj]"
+        printf "  %-50s %s%s\n" "$(basename "$f")" "$size" "$tag"
         count=$((count + 1))
       done
       [[ $count -eq 0 ]] && echo "  (none — use 'lcp --pull <repo> <file>' to download)"
@@ -1297,6 +1413,42 @@ lcp() {
       python3 "$_LCP_LIB_DIR/download_gguf.py" --repo "$2" --file "$3" --dir "$_LCP_MODELS_DIR"
       return $?
       ;;
+    --lenses)
+      python3 "$_LCP_LIB_DIR/lenses.py" list \
+        --lenses-dir "$_LCP_LENSES_DIR" \
+        --profiles-dir "$_LCP_PROFILES_DIR"
+      return $?
+      ;;
+    --bake-lens)
+      shift
+      if [[ -z "${1:-}" ]]; then
+        echo "Usage: lcp --bake-lens <profile> [model-hint] [--method mean|pca]" >&2
+        return 1
+      fi
+      local bake_profile="$1"; shift
+      local bake_hint="" bake_method="mean"
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --method) bake_method="${2:-mean}"; shift 2 ;;
+          *)        [[ -z "$bake_hint" ]] && bake_hint="$1"; shift ;;
+        esac
+      done
+      if [[ ! -x "$_LCP_CVEC_GEN" ]]; then
+        echo "llama-cvector-generator not found at $_LCP_CVEC_GEN" >&2
+        return 1
+      fi
+      _lcp_resolve_model "$bake_hint" || return 1
+      python3 "$_LCP_LIB_DIR/lenses.py" bake \
+        --model "$REPLY" \
+        --profile "$bake_profile" \
+        --profiles-dir "$_LCP_PROFILES_DIR" \
+        --out-dir "$_LCP_LENSES_DIR" \
+        --generator "$_LCP_CVEC_GEN" \
+        --method "$bake_method" \
+        --threads "$_LCP_BAKE_THREADS" \
+        --gpu-layers "$_LCP_GPU_LAYERS"
+      return $?
+      ;;
     --help)
       echo "lcp - llama.cpp local inference for Claude Code"
       echo ""
@@ -1304,18 +1456,27 @@ lcp() {
       echo "  lcp                              Launch with interactive model picker"
       echo "  lcp <partial-name>               Fuzzy match a model and launch"
       echo "  lcp --list                       List downloaded GGUF models"
+      echo "  lcp --lenses                     List behavioral lens profiles and baked lenses"
+      echo "  lcp --bake-lens <prof> [model]   Bake a control-vector lens from contrastive pairs"
+      echo "  lcp --lens <name[:scale],...>    Apply control-vector / LoRA lenses at launch"
+      echo "  lcp --lens-layers <start:end>    Override control-vector layer range"
       echo "  lcp --pull <repo> <file>         Download a GGUF from HuggingFace"
       echo "  lcp --stop                       Stop the running server"
       echo "  lcp --status                     Check server status"
       echo "  lcp --ctx <size>                 Override context size (default: $_LCP_CTX_SIZE)"
+      echo "  lcp --lite                       Skip global MCP servers in Claude Code (--strict-mcp-config)"
+      echo "  lcp --serve                      Start llama-server Web UI only (instant chat, no Claude Code)"
       echo "  lcp --help                       This help"
       echo ""
       echo "Settings (edit in ~/.claude_config.zsh):"
       echo "  Context:    $_LCP_CTX_SIZE tokens"
+      echo "  Parallel:   $_LCP_PARALLEL slot(s)"
       echo "  GPU layers: $_LCP_GPU_LAYERS"
-      echo "  Threads:    $_LCP_THREADS (perf cores)"
+      echo "  Threads:    $_LCP_THREADS (perf cores; bake cap: $_LCP_BAKE_THREADS)"
+      echo "  Poll level: $_LCP_POLL"
       echo "  Batch:      $_LCP_BATCH_SIZE"
       echo "  Flash attn: $([ $_LCP_FLASH_ATTN -eq 1 ] && echo ON || echo OFF)"
+      echo "  Load mode:  $_LCP_LOAD_MODE"
       return 0
       ;;
   esac
@@ -1330,79 +1491,67 @@ lcp() {
   # Parse optional flags — collect unknown flags for passthrough to claude
   local ctx_override=""
   local model_hint=""
+  local -a lens_specs=()
+  local lens_layers=""
+  local lite_mode=0 serve_only=0
   local passthru=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --ctx) ctx_override="$2"; shift 2 ;;
-      -*)    passthru+=("$1"); shift ;;   # forward unknown flags to claude
-      *)     model_hint="$1"; shift; break ;;
+      --ctx)         ctx_override="$2"; shift 2 ;;
+      --lens)        lens_specs+=("$2"); shift 2 ;;
+      --lens-layers) lens_layers="$2"; shift 2 ;;
+      --lite)        lite_mode=1; shift ;;
+      --serve)       serve_only=1; shift ;;
+      -*)            passthru+=("$@"); set --; break ;;
+      *)
+        if [[ -z "$model_hint" ]]; then
+          model_hint="$1"; shift
+        else
+          passthru+=("$@"); set --; break
+        fi
+        ;;
     esac
   done
 
   # Ensure run directory exists
   _lcp_ensure_rundir
 
-  # Find the model file
-  local model_file=""
-  local gguf_files=("$_LCP_MODELS_DIR"/*.gguf(N))
+  # Find the model file (excluding multimodal projectors, which are paired via --mmproj)
+  _lcp_resolve_model "$model_hint" || return 1
+  local model_file="$REPLY"
 
-  if [[ ${#gguf_files[@]} -eq 0 ]]; then
-    echo "No GGUF models found in $_LCP_MODELS_DIR"
-    echo "Download one with: lcp --pull <hf-repo> <filename>"
-    echo "Example: lcp --pull unsloth/Qwen3-30B-A3B-GGUF Qwen3-30B-A3B-Q8_0.gguf"
-    return 1
-  fi
-
-  if [[ -n "$model_hint" ]]; then
-    # Fuzzy match
-    for f in "${gguf_files[@]}"; do
-      if [[ "$(basename "$f")" == *"$model_hint"* ]]; then
-        model_file="$f"
-        break
-      fi
+  local cvec_csv="" lora_csv="" layer_start="" layer_end="" lens_summary=""
+  if (( ${#lens_specs[@]} > 0 )); then
+    local -a resolve_cmd=(
+      python3 "$_LCP_LIB_DIR/lenses.py" resolve
+      --model "$model_file"
+      --lenses-dir "$_LCP_LENSES_DIR"
+      --profiles-dir "$_LCP_PROFILES_DIR"
+      --format lines
+    )
+    local ls_spec ls_out ls_line
+    for ls_spec in "${lens_specs[@]}"; do
+      resolve_cmd+=(--spec "$ls_spec")
     done
-    if [[ -z "$model_file" ]]; then
-      # Case-insensitive retry
-      local hint_lower="${model_hint:l}"
-      for f in "${gguf_files[@]}"; do
-        if [[ "${$(basename "$f"):l}" == *"$hint_lower"* ]]; then
-          model_file="$f"
-          break
-        fi
-      done
-    fi
-    if [[ -z "$model_file" ]]; then
-      echo "No model matching '$model_hint' found. Available:"
-      for f in "${gguf_files[@]}"; do echo "  $(basename "$f")"; done
-      return 1
-    fi
-  elif [[ ${#gguf_files[@]} -eq 1 ]]; then
-    model_file="${gguf_files[1]}"
-  else
-    # Interactive picker
-    if command -v fzf &>/dev/null; then
-      model_file=$(printf '%s\n' "${gguf_files[@]}" | xargs -I{} basename {} | fzf --prompt="Pick a model> " --height=20)
-      [[ -z "$model_file" ]] && return 1
-      model_file="$_LCP_MODELS_DIR/$model_file"
-    else
-      echo "Available models:"
-      local i=1
-      for f in "${gguf_files[@]}"; do
-        local size=$(du -h "$f" | cut -f1)
-        printf "  %2d) %-45s %s\n" "$i" "$(basename "$f")" "$size"
-        i=$((i + 1))
-      done
-      echo -n "Pick a number: "
-      read -r choice
-      [[ -z "$choice" ]] && return 1
-      [[ "$choice" =~ ^[0-9]+$ ]] || { echo "Invalid choice: $choice"; return 1; }
-      [[ $choice -ge 1 && $choice -le ${#gguf_files[@]} ]] || { echo "Out of range (1-${#gguf_files[@]})"; return 1; }
-      model_file="${gguf_files[$choice]}"
-    fi
+    [[ -n "$lens_layers" ]] && resolve_cmd+=(--layers "$lens_layers")
+    ls_out=$("${resolve_cmd[@]}") || return 1
+    for ls_line in "${(@f)ls_out}"; do
+      case "$ls_line" in
+        CVEC=*)        cvec_csv="${ls_line#CVEC=}" ;;
+        LORA=*)        lora_csv="${ls_line#LORA=}" ;;
+        LAYER_START=*) layer_start="${ls_line#LAYER_START=}" ;;
+        LAYER_END=*)   layer_end="${ls_line#LAYER_END=}" ;;
+        SUMMARY=*)     lens_summary="${ls_line#SUMMARY=}" ;;
+      esac
+    done
   fi
 
   local ctx="${ctx_override:-$_LCP_CTX_SIZE}"
+  local mmproj_file
+  mmproj_file=$(_lcp_find_mmproj "$model_file")
   echo "Model:   $(basename "$model_file")"
+  [[ -n "$mmproj_file" ]] && echo "Vision:  $(basename "$mmproj_file")"
+  [[ -n "$lens_summary" ]] && echo "Lenses:  $lens_summary"
   echo "Context: $ctx tokens"
   echo "GPU:     $_LCP_GPU_LAYERS layers | Flash attention: $([ $_LCP_FLASH_ATTN -eq 1 ] && echo ON || echo OFF)"
   echo ""
@@ -1413,7 +1562,7 @@ lcp() {
     kill "$(cat "$_LCP_PIDFILE")"
     # Wait for process to exit and port to release (max 10s)
     local waited=0
-    while kill -0 "$(cat "$_LCP_PIDFILE")" 2>/dev/null || curl -sf "http://localhost:$_LCP_PORT/health" &>/dev/null; do
+    while kill -0 "$(cat "$_LCP_PIDFILE")" 2>/dev/null || curl -sf "http://127.0.0.1:$_LCP_PORT/health" &>/dev/null; do
       sleep 0.5
       waited=$((waited + 1))
       [[ $waited -gt 20 ]] && { echo "Port $_LCP_PORT still in use. Kill manually and retry."; return 1; }
@@ -1422,31 +1571,47 @@ lcp() {
 
   # Launch llama-server in background
   echo "Starting llama-server on port $_LCP_PORT..."
-  "$_LCP_SERVER" \
-    --model "$model_file" \
-    --port "$_LCP_PORT" \
-    --ctx-size "$ctx" \
-    --n-gpu-layers "$_LCP_GPU_LAYERS" \
-    --threads "$_LCP_THREADS" \
-    --batch-size "$_LCP_BATCH_SIZE" \
-    --ubatch-size "$_LCP_UBATCH_SIZE" \
-    $([ $_LCP_FLASH_ATTN -eq 1 ] && echo "--flash-attn on") \
-    --cont-batching \
-    --mlock \
-    --cache-type-k q8_0 \
-    --cache-type-v q8_0 \
-    --log-disable \
-    &>"$_LCP_RUNDIR/llama-server.log" &
-  echo $! > "$_LCP_PIDFILE"
+  local -a server_args=(
+    --host 127.0.0.1
+    --model "$model_file"
+    --port "$_LCP_PORT"
+    --ctx-size "$ctx"
+    --parallel "$_LCP_PARALLEL"
+    --cache-reuse 256
+    --n-gpu-layers "$_LCP_GPU_LAYERS"
+    --threads "$_LCP_THREADS"
+    --poll "$_LCP_POLL"
+    --batch-size "$_LCP_BATCH_SIZE"
+    --ubatch-size "$_LCP_UBATCH_SIZE"
+    --load-mode "$_LCP_LOAD_MODE"
+    --cont-batching
+    --cache-type-k q8_0
+    --cache-type-v q8_0
+  )
+  (( _LCP_FLASH_ATTN == 1 )) && server_args+=(--flash-attn on)
+  [[ -n "$mmproj_file" ]] && server_args+=(--mmproj "$mmproj_file")
+  [[ -n "$cvec_csv" ]] && server_args+=(--control-vector-scaled "$cvec_csv")
+  [[ -n "$layer_start" && -n "$layer_end" ]] && server_args+=(--control-vector-layer-range "$layer_start" "$layer_end")
+  [[ -n "$lora_csv" ]] && server_args+=(--lora-scaled "$lora_csv")
+
+  "$_LCP_SERVER" "${server_args[@]}" &>"$_LCP_RUNDIR/llama-server.log" &
+  local server_pid=$!
+  echo "$server_pid" > "$_LCP_PIDFILE"
 
   # Now that we own a live server, arm cleanup. zsh fires this EXIT trap when lcp
   # returns; the "keep running?" prompt below clears it if the user opts to keep.
   trap '_lcp_cleanup' EXIT INT TERM
 
-  # Wait for server to be ready
+  # Wait for server to be ready (fail fast if llama-server exits during startup)
   echo -n "Waiting for server"
   local attempts=0
-  while ! curl -sf "http://localhost:$_LCP_PORT/health" &>/dev/null; do
+  while ! curl -sf "http://127.0.0.1:$_LCP_PORT/health" &>/dev/null; do
+    if ! kill -0 "$server_pid" 2>/dev/null; then
+      echo " EXITED (check $_LCP_RUNDIR/llama-server.log)" >&2
+      tail -n 10 "$_LCP_RUNDIR/llama-server.log" >&2 2>/dev/null
+      rm -f "$_LCP_PIDFILE" 2>/dev/null
+      return 1
+    fi
     echo -n "."
     sleep 1
     attempts=$((attempts + 1))
@@ -1458,13 +1623,23 @@ lcp() {
   echo " ready!"
   echo ""
 
-  # Clear INT/TERM traps — we want Ctrl-C and kill to reach Claude, not kill the server
+  if (( serve_only )); then
+    echo "Web UI:  http://127.0.0.1:$_LCP_PORT (Ctrl-C to stop)"
+    trap '_lcp_cleanup; return 0' INT TERM
+    wait "$server_pid" 2>/dev/null || true
+    return 0
+  fi
+
+  # Clear INT/TERM traps (scoped to lcp via localtraps) — Ctrl-C reaches Claude, not the server
   trap '' INT TERM
 
   # Launch Claude Code connected to local server
   local model_name
   model_name=$(basename "$model_file" .gguf)
-  _launch_claude "http://localhost:$_LCP_PORT" "local" "$model_name" "$model_name" "$model_name" "$@" "${passthru[@]}"
+  local -a claude_extra=()
+  (( lite_mode )) && claude_extra=(--strict-mcp-config)
+  CLAUDE_CODE_MAX_CONTEXT_TOKENS="$ctx" _launch_claude \
+    "http://127.0.0.1:$_LCP_PORT" "local" "$model_name" "$model_name" "$model_name" "${claude_extra[@]}" "$@" "${passthru[@]}"
 
   # Ask if user wants to keep server running
   if [[ -t 0 ]]; then
@@ -1479,6 +1654,27 @@ lcp() {
     fi
   fi
 }
+
+# Mode shortcuts over lcp + Behavioral Lenses (lighter per-lens scales when stacking)
+lcp-code() {
+  local hint="qwen3.8" f
+  for f in "$_LCP_MODELS_DIR"/*.gguf(N); do
+    [[ "${f:t:l}" == *mmproj* ]] && continue
+    if [[ "${f:t:l}" == *inkling* ]]; then
+      hint="inkling"
+      break
+    fi
+  done
+  _lcp_resolve_model "$hint" || return 1
+  local stem="${REPLY:t:r}"
+  if [[ -f "$_LCP_LENSES_DIR/${stem}--noslop.cvec.gguf" && -f "$_LCP_LENSES_DIR/${stem}--nosyco.cvec.gguf" ]]; then
+    lcp --lens noslop:0.45,nosyco:0.40 "$hint" "$@"
+  else
+    lcp "$hint" "$@"
+  fi
+}
+lcp-jyotish() { lcp --lite --lens direct:0.45,jyotisha:0.55 gemma "$@"; }
+lcp-pa()      { lcp --lite --lens noslop:0.35,nosyco:0.35,assistant:0.45 gemma "$@"; }
 
 # === HUGGING FACE — load any LLM ===
 # Search, download, and run any model from HF Hub in one command
@@ -1735,9 +1931,9 @@ lcp-help() {
     qwen-plus      Same plan: Qwen3.7 Plus (opus/sonnet), 3.8-flash (haiku)
     qwen4          Same plan: Qwen4-Max preview (opus/sonnet, 1M ctx), 3.8-flash (haiku) — until 11-25
     openrouter     Claude Opus/Sonnet/Haiku 5.5 via OpenRouter
-    fable          Claude Fable 5 — premium, 1M ctx, creative work
+    fable          Claude Fable 5.1 — premium, 1M ctx, creative work
     vai            Vercel AI Gateway — 280+ models, any creator/model slug
-    siliconflow    SiliconFlow (.com) — DeepSeek V4.1 Flash default, 11 rows in /model, sf-models to browse; third party — no private data
+    siliconflow    SiliconFlow (.com) — GLM 5.3 Flash default, 8 rows in /model, sf-models to browse; third party — no private data
     geminifree     Gemini free tier on your own GEMINI_API_KEY, via local LiteLLM ($0, Flash only)
 
   CLOUD — cheap-but-good (OpenRouter, pennies per session)
@@ -1759,7 +1955,10 @@ lcp-help() {
 
   LOCAL (offline, your GPU, zero cost)
     lcp            Launch a local llama.cpp server + Claude Code against it
-                    (--status / --list / --pull / --help for sub-options)
+                    (--status / --list / --lenses / --bake-lens / --lens / --lite / --serve / --pull / --help)
+    lcp-code       Inkling 2 Mini (fallback Qwen 3.8) + noslop,nosyco if baked (coding)
+    lcp-jyotish    Gemma 4 26B + direct:0.45,jyotisha:0.55 + --lite (South Indian Jyotisha)
+    lcp-pa         Gemma 4 26B + noslop:0.35,nosyco:0.35,assistant:0.45 + --lite (personal assistant)
 
   OBSERVABILITY
     lanes          Live models per lane with verdicts: lanes siliconflow [grep], lanes test <lane>,
