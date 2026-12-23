@@ -1,0 +1,176 @@
+{
+ "glimmer-1.5": {
+  "rust": {
+   "secs": 21.7,
+   "out_tok": 1117,
+   "reason_tok": 910,
+   "provider": "DeepInfra",
+   "finish": "stop",
+   "error": null,
+   "pass": 11,
+   "total": 11,
+   "failed": []
+  },
+  "zsh": {
+   "secs": 4.8,
+   "out_tok": 627,
+   "error": null,
+   "correct_0_and_negation": true,
+   "answer": "It prints:\n\n```\nlookup failed with status 0\n```\n\nBecause `!` inverts the failure (44) to success (0), and `$?` inside the `then` branch reports the inverted condition's status, not the original command's."
+  },
+  "jyotisha": {
+   "secs": 1.9,
+   "out_tok": 823,
+   "error": null,
+   "names": 27,
+   "lords": 27,
+   "of": 27,
+   "len": 27
+  },
+  "telugu": {
+   "secs": 4.0,
+   "out_tok": 1324,
+   "error": null,
+   "answer": "రాహు కాలం అంటే జ్యోతిష్య శాస్త్రంలో రాహువు ప్రభావం ఎక్కువగా ఉంటుందని భావించి, ముఖ్యమైన పనులు మరియు శుభకార్యాలు చేయకూడదని భావించే ఒక అశుభ సమయ భాగం.\nదీన్ని సూర్యోదయం నుండి సూర్యాస్తమయం వరకు ఉన్న కాలాన్ని ఎనిమిది సమాన భాగాలుగా విభజించి, వార్డేను బట్టి సంబంధిత భాగం నుండి లెక్కించి, సోమవారం ఉదయం ఏడన్నర నుండి తొమ్మిది గంటల వరకు, మంగళవారం మూడున్నర నుండి నాలుగన్నర వరకు, బుధవారం పన్నెండు నుండి ఒంటిన్నర వరకు, గురువారం ఒంటిన్నర నుండి మూడు వరకు, శుక్రవారం పదిన్నర నుండి పన్నెండు వరకు, శనివారం తొమ్మిది నుండి పదిన్నర వరకు, ఆదివారం నాలుగన్నర నుండి ఆరు వరకు అని లెక్కిస్తారు."
+  },
+  "tools": [
+   {
+    "secs": 0.8,
+    "error": null,
+    "ok": true,
+    "call": "run {\"cmd\": \"npm test 2>&1 | head -n 200\"}"
+   },
+   {
+    "secs": 0.6,
+    "error": null,
+    "ok": true,
+    "call": "run {\"cmd\": \"npm test 2>&1 | head -n 200\"}"
+   },
+   {
+    "secs": 1.2,
+    "error": null,
+    "ok": true,
+    "call": "run {\"cmd\": \"npm test\"}"
+   }
+  ]
+ },
+ "qwen4-35b-a3b": {
+  "rust": {
+   "secs": 7.1,
+   "out_tok": 1386,
+   "reason_tok": 1073,
+   "provider": null,
+   "finish": "stop",
+   "error": null,
+   "pass": 3,
+   "total": 11,
+   "failed": [
+    "at_in_pw",
+    "unicode",
+    "slash",
+    "hash",
+    "empty_pw",
+    "comma",
+    "colon_in_pw",
+    "basic"
+   ]
+  },
+  "zsh": {
+   "secs": 5.7,
+   "out_tok": 818,
+   "error": null,
+   "correct_0_and_negation": true,
+   "answer": "It prints:\n\n```\nlookup failed with status 0\n```\n\nWhy: `$?` isn't the exit status of `security` there — it's the status of the *negated* pipeline `! security ...`. Since the command failed (44), `!` inverts that to success, so the condition is true and `$?` is 0 when `echo` runs. (Same in bash; POSIX specifies `!` yields 0 for a failing pipeline.)\n\nFix by grabbing the status yourself:\n\n```zsh\nif ! "
+  },
+  "jyotisha": {
+   "secs": 4.6,
+   "out_tok": 716,
+   "error": null,
+   "names": 27,
+   "lords": 27,
+   "of": 27,
+   "len": 27
+  },
+  "telugu": {
+   "secs": 29.4,
+   "out_tok": 4953,
+   "error": null,
+   "answer": "## రాహు కాలం అంటే ఏమిటి?\n\nహిందూ పంచాంగ పద్ధతిలో, ప్రతి రోజు పగటి సమయాన్ని ఎనిమిది సమాన భాగాలుగా విభజించి, ఆ భాగాల్లో ఒకదాన్ని ఆ రోజుకు ప్రత్యేకంగా **రాహు కాలం** గా నిర్ణయిస్తారు. నవగ్రహాల్లో చాయాగ్రహంగా చెప్పబడే రాహువు అశుభ కారక గ్రహం కాబట్టి, ఈ సమయంలో కొత్త పనులు మొదలుపెట్టడం శుభప్రదం కాదని శాస్త్రాలు చెబుతాయి.\n\nసాధారణంగా ఈ సమయంలో వివాహ ముహూర్తం, ఇల్లు/దుకాణం ప్రవేశం, వ్యాపారం ప్రారంభం, కొత్త యంత్రం అమర్చడం, బంగారం-భూమి కొనడం, ప్రయాణం సాగించడం, శుభకార్యాల ఆరంభం — ఇవన్నీ చేయకూడదని భావిస్తారు.\n\n## లెక్కించే విధానం\n\n1. ఆ స్థలంలో ఆ రోజు **సూర్యోదయం నుండి సూర్యాస్తమయం** వరకు ఉన్న మొత్తం సమయాన్ని త"
+  },
+  "tools": [
+   {
+    "secs": 0.8,
+    "error": null,
+    "ok": true,
+    "call": "run {\"cmd\": \"npm test\"}"
+   },
+   {
+    "secs": 0.9,
+    "error": null,
+    "ok": true,
+    "call": "run {\"cmd\": \"npm test\"}"
+   },
+   {
+    "secs": 1.5,
+    "error": null,
+    "ok": true,
+    "call": "run {\"cmd\": \"npm test\"}"
+   }
+  ]
+ },
+ "qwen3.8-27b": {
+  "rust": {
+   "secs": 141.1,
+   "out_tok": 5713,
+   "reason_tok": 5564,
+   "provider": null,
+   "finish": "stop",
+   "error": null,
+   "pass": 11,
+   "total": 11,
+   "failed": []
+  },
+  "zsh": {
+   "secs": 25.5,
+   "out_tok": 960,
+   "error": null,
+   "correct_0_and_negation": true,
+   "answer": "\n\nIt prints:\n\n```text\nlookup failed with status 0\n```\n\nBecause the `!` inverts the command’s exit status: `security` exits 44, but `! security …` succeeds, so `$?` in the `then` branch is 0."
+  },
+  "jyotisha": {
+   "secs": 35.9,
+   "out_tok": 1103,
+   "error": null,
+   "names": 27,
+   "lords": 27,
+   "of": 27,
+   "len": 27
+  },
+  "telugu": {
+   "secs": 159.1,
+   "out_tok": 6401,
+   "error": null,
+   "answer": "\n\nరాహు కాలం అంటే ప్రతి రోజులో రాహు గ్రహము ప్రభావము వల్ల కొన్ని పనులు జరపరాదని చెప్తూ ఉండే ఒక సమయం\nదాన్ని ఆ రోజు కుక్కుమిన్నున కాలం నుండి సూర్యాస్తమయం వరకు ఎనిమిది సమాన భాగాలుగా విభజించి వారోజుకు తగ్గే ఒక భాగాన్ని రాహు కాలంగా లెక్కిస్తారు"
+  },
+  "tools": [
+   {
+    "secs": 2.5,
+    "error": null,
+    "ok": true,
+    "call": "run {\"cmd\": \"npm test\"}"
+   },
+   {
+    "secs": 2.1,
+    "error": null,
+    "ok": true,
+    "call": "run {\"cmd\": \"npm test\"}"
+   },
+   {
+    "secs": 2.4,
+    "error": null,
+    "ok": true,
+    "call": "run {\"cmd\": \"npm test\"}"
+   }
+  ]
+ }
+}

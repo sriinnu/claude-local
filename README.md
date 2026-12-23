@@ -315,7 +315,7 @@ lcp --lens /path/to/heretic.lora.gguf gemma  # apply a Heretic LoRA converted to
 
 - **Local control vectors (`*.cvec.gguf`)**: Baked directly from your existing quantized GGUFs using `llama-cvector-generator` and contrastive profiles in `lenses/profiles/` (`noslop`, `nosyco`, `direct`, `jyotisha`, `assistant`). Stored in `~/Models/gguf/lenses/`.
 - **Mode shortcuts**:
-  - `lcp-code` → `Inkling-2-Mini` (fallback `Qwen3.8-27B`) + `noslop:0.45,nosyco:0.40` if baked
+  - `lcp-code` → `Inkling-2-Mini` (fallback `Muse-Glimmer-1.5-30B`) + `noslop:0.45,nosyco:0.40` if baked
   - `lcp-jyotish` → `gemma-4-26B` with `--lite` + `direct:0.45,jyotisha:0.55`
   - `lcp-pa` → `gemma-4-26B` with `--lite` + `noslop:0.35,nosyco:0.35,assistant:0.45`
 - **Heretic LoRAs (`*.lora.gguf`)**: Exported from `heretic-llm` (`lora_rank`), converted via `llama.cpp-new/convert_lora_to_gguf.py`, and dropped into `~/Models/gguf/lenses/<model-stem>--<name>.lora.gguf` (or passed directly by path).

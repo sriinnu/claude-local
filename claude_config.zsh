@@ -1160,6 +1160,9 @@ or-models() {
   fi
 }
 
+# Sync opencode's Vercel model list with the live gateway catalog (adds models models.dev lags on).
+vai-sync() { python3 "${${(%):-%x}:A:h}/scripts/vai-opencode-sync.py" "$@"; }
+
 # === Vercel AI Gateway model browser with live pricing ===
 # Browse, search, and filter all Vercel AI Gateway models (no API key needed to list).
 # Usage:
@@ -1657,7 +1660,7 @@ lcp() {
 
 # Mode shortcuts over lcp + Behavioral Lenses (lighter per-lens scales when stacking)
 lcp-code() {
-  local hint="qwen3.8" f
+  local hint="glimmer" f  # fallback: Muse Glimmer 1.5 30B (replaced Qwen3.8-27B 2026-12-20)
   for f in "$_LCP_MODELS_DIR"/*.gguf(N); do
     [[ "${f:t:l}" == *mmproj* ]] && continue
     if [[ "${f:t:l}" == *inkling* ]]; then
@@ -1956,7 +1959,7 @@ lcp-help() {
   LOCAL (offline, your GPU, zero cost)
     lcp            Launch a local llama.cpp server + Claude Code against it
                     (--status / --list / --lenses / --bake-lens / --lens / --lite / --serve / --pull / --help)
-    lcp-code       Inkling 2 Mini (fallback Qwen 3.8) + noslop,nosyco if baked (coding)
+    lcp-code       Inkling 2 Mini (fallback Muse Glimmer 1.5) + noslop,nosyco if baked (coding)
     lcp-jyotish    Gemma 4 26B + direct:0.45,jyotisha:0.55 + --lite (South Indian Jyotisha)
     lcp-pa         Gemma 4 26B + noslop:0.35,nosyco:0.35,assistant:0.45 + --lite (personal assistant)
 

@@ -316,9 +316,9 @@ _LCP_CVEC_GEN={str(self.bin_dir / "llama-cvector-generator")!r}
             self.models_dir / "gemma-4-26B-A4B-it-UD-Q4_K_M.gguf",
             {"general.architecture": (8, "gemma4"), "gemma4.block_count": (4, 30)},
         )
-        qwen = _write_minimal_gguf(
-            self.models_dir / "Qwen3.8-27B-UD-Q4_K_M.gguf",
-            {"general.architecture": (8, "qwen35"), "qwen35.block_count": (4, 64)},
+        qwen = _write_minimal_gguf(  # lcp-code fallback (Muse Glimmer 1.5 since 2026-12-20)
+            self.models_dir / "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf",
+            {"general.architecture": (8, "muse-glimmer"), "muse-glimmer.block_count": (4, 64)},
         )
         for prof in ("noslop", "nosyco", "direct", "jyotisha", "assistant"):
             _write_minimal_gguf(
